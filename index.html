@@ -136,7 +136,7 @@ async function render(){
  let res=+document.getElementById("res").value;
  cv.width=res;cv.height=Math.round(res*16/9);
  let fps=+document.getElementById("fps").value;
- let dur=+document.getElementById("dur").value;
+ let dur=+document.getElementById("dur").value||10;
  let stream=cv.captureStream(fps);
  let mime=MediaRecorder.isTypeSupported("video/mp4")?"video/mp4":"video/webm";
  let rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:12000000});
