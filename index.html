@@ -11,10 +11,10 @@ canvas{width:100%;border-radius:12px;background:#000}
 </style></head><body>
 <h2>🎬 AnimasiRenderPro</h2>
 <canvas id="cv" width="1280" height="720"></canvas>
-<div id="status">Siap</div>
-<label>File Audio (durasi ngikutin ini)</label>
-<input type="file" id="audio" accept="audio/*">
-<label>Durasi detik</label>
+<div id="status">Pilih file dulu</div>
+<label>File video / gambar / audio</label>
+<input type="file" id="file" accept="video/*,image/*,audio/*">
+<label>Durasi detik (otomatis)</label>
 <input id="dur" type="number" value="10">
 <button id="btnPreview">▶ Preview</button>
 <button id="btnRender">🔴 RENDER VIDEO</button>
@@ -22,33 +22,54 @@ canvas{width:100%;border-radius:12px;background:#000}
 window.onerror=e=>alert("Error: "+e);
 const cv=document.getElementById("cv"),ctx=cv.getContext("2d");
 const $=id=>document.getElementById(id);
-let audioFile=null,playing=false,startT=0,raf;
-$("audio").onchange=e=>{
- audioFile=e.target.files[0];
- if(!audioFile)return;
- const a=new Audio(URL.createObjectURL(audioFile));
- a.onloadedmetadata=()=>{
-  $("dur").value=Math.ceil(a.duration);
-  $("status").textContent="Audio "+Math.ceil(a.duration)+" detik, durasi disesuaikan ✅";
- };
+let media=null,jenis="",playing=false,startT=0,raf;
+function setDurasi(d){
+ if(d&&isFinite(d)&&d>0){
+  $("dur").value=Math.ceil(d);
+  $("status").textContent="Durasi otomatis: "+Math.ceil(d)+" detik ✅";
+  gambar(0);
+ }
+}
+$("file").onchange=e=>{
+ const f=e.target.files[0];if(!f)return;
+ $("status").textContent="Membaca durasi file...";
+ const url=URL.createObjectURL(f);
+ if(f.type.startsWith("video")||f.type.startsWith("audio")){
+  jenis=f.type.startsWith("video")?"video":"audio";
+  media=document.createElement(jenis);
+  media.preload="auto";media.playsInline=true;media.src=url;
+  media.onloadedmetadata=()=>{
+   if(media.duration===Infinity){
+    media.currentTime=1e7;
+    media.ontimeupdate=()=>{
+     media.ontimeupdate=null;
+     setDurasi(media.duration);
+     media.currentTime=0;
+    };
+   }else setDurasi(media.duration);
+  };
+  media.ondurationchange=()=>setDurasi(media.duration);
+  media.load();
+ }else if(f.type.startsWith("image")){
+  jenis="image";media=new Image();
+  media.onload=()=>{$("status").textContent="Gambar siap, atur durasi manual ✅";gambar(0);};
+  media.src=url;
+ }else alert("Format tidak didukung: "+f.type);
 };
 function gambar(t){
  const dur=+$("dur").value||10;
- const g=ctx.createLinearGradient(0,0,1280,720);
- g.addColorStop(0,"#2e1065");g.addColorStop(1,"#7c3aed");
- ctx.fillStyle=g;ctx.fillRect(0,0,1280,720);
- for(let i=0;i<60;i++){
-  ctx.beginPath();
-  ctx.fillStyle="rgba(255,255,255,.4)";
-  ctx.arc((i*173+t*80)%1280,(i*97+Math.sin(t*2+i)*40+720)%720,5,0,7);
-  ctx.fill();
+ ctx.fillStyle="#000";ctx.fillRect(0,0,1280,720);
+ if(media&&(jenis=="video"||jenis=="image")){
+  const w=media.videoWidth||media.width,h=media.videoHeight||media.height;
+  if(w){const s=Math.max(1280/w,720/h);
+   ctx.drawImage(media,(1280-w*s)/2,(720-h*s)/2,w*s,h*s);}
+ }else{
+  ctx.fillStyle="#2e1065";ctx.fillRect(0,0,1280,720);
+  ctx.font="80px sans-serif";ctx.textAlign="center";
+  ctx.fillText("🎵",640,400);
  }
- ctx.beginPath();
- ctx.fillStyle="#facc15";
- ctx.arc(640+Math.sin(t*2)*200,360+Math.cos(t*3)*100,70,0,7);
- ctx.fill();
- ctx.fillStyle="rgba(255,255,255,.3)";ctx.fillRect(140,640,1000,10);
- ctx.fillStyle="#facc15";ctx.fillRect(140,640,1000*Math.min(1,t/dur),10);
+ ctx.fillStyle="rgba(255,255,255,.3)";ctx.fillRect(140,680,1000,8);
+ ctx.fillStyle="#facc15";ctx.fillRect(140,680,1000*Math.min(1,t/dur),8);
 }
 function loop(now){
  if(!playing)return;
@@ -57,24 +78,18 @@ function loop(now){
  if(t<dur)raf=requestAnimationFrame(loop);else playing=false;
 }
 function mulai(){
+ if(media&&jenis!="image"){media.currentTime=0;media.play();}
  playing=true;startT=performance.now();
  cancelAnimationFrame(raf);raf=requestAnimationFrame(loop);
 }
 $("btnPreview").onclick=mulai;
-$("btnRender").onclick=async()=>{
+$("btnRender").onclick=()=>{
  try{
+  if(!media){alert("Pilih file dulu coy");return;}
   const dur=+$("dur").value||10;
-  $("status").textContent="Merekam "+dur+" detik, jangan keluar...";
   const stream=cv.captureStream(30);
-  let audioEl=null;
-  if(audioFile){
-   const ac=new AudioContext();
-   audioEl=new Audio(URL.createObjectURL(audioFile));
-   const src=ac.createMediaElementSource(audioEl);
-   const dest=ac.createMediaStreamDestination();
-   src.connect(dest);src.connect(ac.destination);
-   dest.stream.getAudioTracks().forEach(tr=>stream.addTrack(tr));
-  }
+  if(media.captureStream)
+   media.captureStream().getAudioTracks().forEach(tr=>stream.addTrack(tr));
   const mime=["video/mp4","video/webm"].find(m=>MediaRecorder.isTypeSupported(m));
   if(!mime){alert("HP tidak dukung rekam video");return;}
   const rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:8000000});
@@ -86,15 +101,15 @@ $("btnRender").onclick=async()=>{
    const r=new FileReader();
    r.onload=()=>{
     if(window.Android)Android.saveVideo(r.result.split(",")[1],ext);
-    $("status").textContent="Selesai ✅ Cek folder Movies/AnimasiRenderPro";
+    $("status").textContent="Selesai ✅ Cek album";
    };
    r.readAsDataURL(blob);
   };
   mulai();rec.start(500);
-  if(audioEl)audioEl.play();
   let sisa=dur;
+  $("status").textContent="Merekam "+dur+" detik, jangan keluar...";
   const iv=setInterval(()=>{$("status").textContent="Merekam... sisa "+(--sisa)+" detik";if(sisa<=0)clearInterval(iv);},1000);
-  setTimeout(()=>{rec.stop();playing=false;if(audioEl)audioEl.pause();},dur*1000);
+  setTimeout(()=>{rec.stop();playing=false;if(media.pause)media.pause();},dur*1000);
  }catch(e){alert("Gagal render: "+e.message);}
 };
 gambar(0);
