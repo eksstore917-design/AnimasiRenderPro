@@ -27,10 +27,6 @@ public class MainActivity extends Activity{
     runOnUiThread(()->Toast.makeText(MainActivity.this,"Gagal simpan: "+e.getMessage(),Toast.LENGTH_LONG).show());
    }
   }
-  @JavascriptInterface
-  public void toast(String s){
-   runOnUiThread(()->Toast.makeText(MainActivity.this,s,Toast.LENGTH_SHORT).show());
-  }
  }
  protected void onCreate(Bundle b){
   super.onCreate(b);
