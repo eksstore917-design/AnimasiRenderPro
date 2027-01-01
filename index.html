@@ -1,6 +1,7 @@
 <!DOCTYPE html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AnimasiRenderPro</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <style>
 body{background:#111;color:#fff;font-family:sans-serif;margin:0;padding:14px}
 input,button{width:100%;padding:14px;margin:6px 0;border-radius:10px;border:0;font-size:16px;box-sizing:border-box}
@@ -11,9 +12,8 @@ canvas{width:100%;border-radius:12px;background:#000}
 </style></head><body>
 <h2>🎬 AnimasiRenderPro</h2>
 <canvas id="cv" width="1280" height="720"></canvas>
-<div id="status">Pilih file dulu</div>
-<label>File video / gambar / audio</label>
-<input type="file" id="file" accept="video/*,image/*,audio/*">
+<div id="status">Pilih file / zip dulu</div>
+<input type="file" id="file" accept="video/*,image/*,audio/*,.zip,application/zip">
 <label>Durasi detik (otomatis)</label>
 <input id="dur" type="number" value="10">
 <button id="btnPreview">▶ Preview</button>
@@ -22,47 +22,67 @@ canvas{width:100%;border-radius:12px;background:#000}
 window.onerror=e=>alert("Error: "+e);
 const cv=document.getElementById("cv"),ctx=cv.getContext("2d");
 const $=id=>document.getElementById(id);
-let media=null,jenis="",playing=false,startT=0,raf;
-function setDurasi(d){
- if(d&&isFinite(d)&&d>0){
-  $("dur").value=Math.ceil(d);
-  $("status").textContent="Durasi otomatis: "+Math.ceil(d)+" detik ✅";
-  gambar(0);
+let media=null,jenis="",frames=[],playing=false,startT=0,raf;
+const mime={mp4:"video/mp4",webm:"video/webm",mov:"video/quicktime",mp3:"audio/mpeg",wav:"audio/wav",m4a:"audio/mp4",ogg:"audio/ogg",png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp"};
+function muatBlob(blob,tipe){
+ frames=[];jenis=tipe.split("/")[0];
+ const url=URL.createObjectURL(blob);
+ if(jenis=="image"){
+  media=new Image();
+  media.onload=()=>{$("status").textContent="Gambar siap ✅";gambar(0);};
+  media.src=url;return;
  }
+ media=document.createElement(jenis);
+ media.preload="metadata";media.playsInline=true;media.src=url;
+ media.onloadedmetadata=()=>{
+  if(isFinite(media.duration)){
+   $("dur").value=Math.ceil(media.duration);
+   $("status").textContent="Durasi otomatis: "+Math.ceil(media.duration)+" detik ✅";
+  }
+  gambar(0);
+ };
 }
-$("file").onchange=e=>{
+$("file").onchange=async e=>{
  const f=e.target.files[0];if(!f)return;
- $("status").textContent="Membaca durasi file...";
- const url=URL.createObjectURL(f);
- if(f.type.startsWith("video")||f.type.startsWith("audio")){
-  jenis=f.type.startsWith("video")?"video":"audio";
-  media=document.createElement(jenis);
-  media.preload="auto";media.playsInline=true;media.src=url;
-  media.onloadedmetadata=()=>{
-   if(media.duration===Infinity){
-    media.currentTime=1e7;
-    media.ontimeupdate=()=>{
-     media.ontimeupdate=null;
-     setDurasi(media.duration);
-     media.currentTime=0;
-    };
-   }else setDurasi(media.duration);
-  };
-  media.ondurationchange=()=>setDurasi(media.duration);
-  media.load();
- }else if(f.type.startsWith("image")){
-  jenis="image";media=new Image();
-  media.onload=()=>{$("status").textContent="Gambar siap, atur durasi manual ✅";gambar(0);};
-  media.src=url;
- }else alert("Format tidak didukung: "+f.type);
+ try{
+  if(f.name.toLowerCase().endsWith(".zip")){
+   $("status").textContent="Membuka zip...";
+   const zip=await JSZip.loadAsync(f);
+   const isi=Object.values(zip.files).filter(x=>!x.dir);
+   const mediaFile=isi.find(x=>/\.(mp4|webm|mov|mp3|wav|m4a|ogg)$/i.test(x.name));
+   const gambarFiles=isi.filter(x=>/\.(png|jpe?g|webp)$/i.test(x.name))
+     .sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+   if(mediaFile){
+    const ext=mediaFile.name.split(".").pop().toLowerCase();
+    muatBlob(await mediaFile.async("blob"),mime[ext]);
+   }else if(gambarFiles.length){
+    $("status").textContent="Memuat "+gambarFiles.length+" frame...";
+    frames=[];jenis="frames";media=null;
+    for(const g of gambarFiles){
+     const ext=g.name.split(".").pop().toLowerCase();
+     const b=await g.async("blob");
+     const img=new Image();
+     await new Promise(r=>{img.onload=r;img.src=URL.createObjectURL(new Blob([b],{type:mime[ext]}));});
+     frames.push(img);
+    }
+    $("dur").value=Math.ceil(frames.length/12);
+    $("status").textContent=frames.length+" frame, durasi otomatis "+$("dur").value+" detik ✅";
+    gambar(0);
+   }else alert("Zip isinya bukan video/audio/gambar coy");
+  }else muatBlob(f,f.type);
+ }catch(err){alert("Gagal buka file: "+err.message);}
 };
 function gambar(t){
  const dur=+$("dur").value||10;
  ctx.fillStyle="#000";ctx.fillRect(0,0,1280,720);
- if(media&&(jenis=="video"||jenis=="image")){
-  const w=media.videoWidth||media.width,h=media.videoHeight||media.height;
+ let img=null;
+ if(jenis=="frames"&&frames.length)
+  img=frames[Math.min(frames.length-1,Math.floor(t/dur*frames.length))];
+ else if(media&&(jenis=="video"||jenis=="image"))img=media;
+ if(img){
+  const w=img.videoWidth||img.width,h=img.videoHeight||img.height;
   if(w){const s=Math.max(1280/w,720/h);
-   ctx.drawImage(media,(1280-w*s)/2,(720-h*s)/2,w*s,h*s);}
+   ctx.drawImage(img,(1280-w*s)/2,(720-h*s)/2,w*s,h*s);}
  }else{
   ctx.fillStyle="#2e1065";ctx.fillRect(0,0,1280,720);
   ctx.font="80px sans-serif";ctx.textAlign="center";
@@ -85,19 +105,19 @@ function mulai(){
 $("btnPreview").onclick=mulai;
 $("btnRender").onclick=()=>{
  try{
-  if(!media){alert("Pilih file dulu coy");return;}
+  if(!media&&!frames.length){alert("Pilih file dulu coy");return;}
   const dur=+$("dur").value||10;
   const stream=cv.captureStream(30);
-  if(media.captureStream)
+  if(media&&media.captureStream)
    media.captureStream().getAudioTracks().forEach(tr=>stream.addTrack(tr));
-  const mime=["video/mp4","video/webm"].find(m=>MediaRecorder.isTypeSupported(m));
-  if(!mime){alert("HP tidak dukung rekam video");return;}
-  const rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:8000000});
+  const m=["video/mp4","video/webm"].find(x=>MediaRecorder.isTypeSupported(x));
+  if(!m){alert("HP tidak dukung rekam video");return;}
+  const rec=new MediaRecorder(stream,{mimeType:m,videoBitsPerSecond:8000000});
   const chunks=[];
   rec.ondataavailable=e=>chunks.push(e.data);
   rec.onstop=()=>{
-   const blob=new Blob(chunks,{type:mime});
-   const ext=mime.includes("mp4")?"mp4":"webm";
+   const blob=new Blob(chunks,{type:m});
+   const ext=m.includes("mp4")?"mp4":"webm";
    const r=new FileReader();
    r.onload=()=>{
     if(window.Android)Android.saveVideo(r.result.split(",")[1],ext);
@@ -109,7 +129,7 @@ $("btnRender").onclick=()=>{
   let sisa=dur;
   $("status").textContent="Merekam "+dur+" detik, jangan keluar...";
   const iv=setInterval(()=>{$("status").textContent="Merekam... sisa "+(--sisa)+" detik";if(sisa<=0)clearInterval(iv);},1000);
-  setTimeout(()=>{rec.stop();playing=false;if(media.pause)media.pause();},dur*1000);
+  setTimeout(()=>{rec.stop();playing=false;if(media&&media.pause)media.pause();},dur*1000);
  }catch(e){alert("Gagal render: "+e.message);}
 };
 gambar(0);
