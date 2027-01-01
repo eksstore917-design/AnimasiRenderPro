@@ -1,0 +1,149 @@
+<!doctype html><html><head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:0;background:#0b0f1a;color:#fff;font-family:sans-serif;padding:12px}
+h2{margin:4px 0}label{font-size:13px;color:#9fb3ff}
+select,input,textarea{width:100%;box-sizing:border-box;background:#17203a;color:#fff;border:1px solid #334;border-radius:10px;padding:10px;margin:4px 0 10px}
+canvas{width:100%;aspect-ratio:9/16;background:#000;border-radius:14px}
+button{background:#3b82f6;color:#fff;border:0;border-radius:12px;padding:13px;width:100%;font-weight:bold;margin:6px 0}
+.row{display:flex;gap:8px}.row>*{flex:1}.green{background:#16a34a}.dark{background:#263354}
+#bar{height:10px;background:#222;border-radius:9px;overflow:hidden}
+#fill{height:100%;width:0;background:#22c55e}
+</style></head><body>
+<h2>🎬 AnimasiRender Pro</h2>
+<label>Import ZIP proyek</label>
+<input type="file" accept=".zip" onchange="importZip(this)">
+<canvas id="cv" width="720" height="1280"></canvas>
+<div id="bar"><div id="fill"></div></div>
+<p id="status">Siap render</p>
+<label>Template</label>
+<select id="tpl">
+<option value="cube">Kubus 3D</option>
+<option value="particle">Partikel 3D</option>
+<option value="wave">Gelombang</option>
+<option value="story">Cerita Kucing</option>
+<option value="custom">Script Custom</option>
+</select>
+<label>Judul</label><input id="title" value="Animasi 3D Keren">
+<label>Adegan / subtitle (1 baris = 1 adegan)</label>
+<textarea id="scenes" rows="4">Pagi yang cerah di kampung
+Ada sandal kiri di depan pintu
+Kucing oren datang lagi
+Ternyata dia mau magang!</textarea>
+<div class="row">
+<div><label>Durasi detik</label><input id="dur" type="number" value="10"></div>
+<div><label>Resolusi</label><select id="res">
+<option value="480">480p Cepat</option>
+<option value="720" selected>720p HD</option>
+<option value="1080">1080p Full HD</option>
+</select></div>
+<div><label>FPS</label><select id="fps">
+<option>24</option><option selected>30</option><option>60</option>
+</select></div></div>
+<label>Warna utama</label><input id="color" type="color" value="#38bdf8">
+<label>Script custom (ctx,t,w,h,frame)</label>
+<textarea id="code" rows="6">ctx.fillStyle="#38bdf8";
+let x=w/2+Math.sin(t*2)*w*0.25;
+ctx.beginPath();ctx.arc(x,h/2,90+Math.sin(t*4)*20,0,7);ctx.fill();</textarea>
+<button class="dark" onclick="copyPrompt()">📋 Buat Prompt AI</button>
+<button onclick="preview()">▶ Preview</button>
+<button class="green" onclick="render()">🚀 RENDER VIDEO</button>
+<script>
+let cv=document.getElementById("cv"),ctx=cv.getContext("2d"),playing=false,start=0;
+function bg(t,w,h){
+ let g=ctx.createLinearGradient(0,0,0,h);
+ g.addColorStop(0,"#0f172a");g.addColorStop(1,"#312e81");
+ ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+ ctx.fillStyle="rgba(255,255,255,.8)";
+ for(let i=0;i<70;i++){let x=(i*137)%w,y=((i*251)+t*30)%h;ctx.fillRect(x,y,3,3)}
+}
+function text(s,w,y,size){
+ ctx.fillStyle="#fff";ctx.textAlign="center";
+ ctx.font="bold "+size+"px sans-serif";
+ ctx.shadowColor="#000";ctx.shadowBlur=12;
+ ctx.fillText(s,w/2,y);ctx.shadowBlur=0;
+}
+function cube(t,w,h){
+ let p=[],s=w*0.28;
+ for(let x of[-1,1])for(let y of[-1,1])for(let z of[-1,1]){
+  let X=x*Math.cos(t)-z*Math.sin(t);
+  let Z=x*Math.sin(t)+z*Math.cos(t);
+  let Y=y*Math.cos(t*.7)-Z*Math.sin(t*.7);
+  Z=y*Math.sin(t*.7)+Z*Math.cos(t*.7);
+  let sc=3/(3+Z);p.push([w/2+X*s*sc,h/2+Y*s*sc]);
+ }
+ let e=[[0,1],[0,2],[0,4],[1,3],[1,5],[2,3],[2,6],[3,7],[4,5],[4,6],[5,7],[6,7]];
+ ctx.strokeStyle=document.getElementById("color").value;
+ ctx.lineWidth=10;ctx.shadowColor=ctx.strokeStyle;ctx.shadowBlur=25;
+ e.forEach(a=>{ctx.beginPath();ctx.moveTo(p[a[0]][0],p[a[0]][1]);ctx.lineTo(p[a[1]][0],p[a[1]][1]);ctx.stroke()});
+ ctx.shadowBlur=0;
+}
+function draw(t){
+ let w=cv.width,h=cv.height;
+ if(window.zipImg)ctx.drawImage(window.zipImg,0,0,w,h);else bg(t,w,h);
+ let tpl=document.getElementById("tpl").value;
+ if(tpl=="cube")cube(t,w,h);
+ else if(tpl=="particle"){
+  ctx.fillStyle=document.getElementById("color").value;
+  for(let i=0;i<220;i++){
+   let a=i*2.4+t,z=(i*37%100)/100;
+   let x=w/2+Math.cos(a)*(60+z*w*.42);
+   let y=h/2+Math.sin(a*1.3)*(60+z*h*.3);
+   ctx.beginPath();ctx.arc(x,y,2+z*7,0,7);ctx.fill();
+  }
+ }
+ else if(tpl=="wave"){
+  ctx.strokeStyle=document.getElementById("color").value;ctx.lineWidth=7;
+  for(let k=0;k<9;k++){ctx.beginPath();
+   for(let x=0;x<=w;x+=12){
+    let y=h*.35+k*55+Math.sin(x*.012+t*3+k)*38;
+    x==0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+   }ctx.stroke()}
+ }
+ else if(tpl=="story"){
+  ctx.font=(w*.34)+"px serif";ctx.textAlign="center";
+  ctx.fillText("🏠",w/2,h*.42);
+  let x=w*.15+((t*.12)%1)*w*.7;
+  ctx.font=(w*.22)+"px serif";ctx.fillText("🐱",x,h*.66);
+  ctx.font=(w*.13)+"px serif";ctx.fillText("🩴",w*.72,h*.74);
+ }
+ else{
+  try{new Function("ctx","t","w","h","frame",document.getElementById("code").value)(ctx,t,w,h,Math.floor(t*30))}
+  catch(e){text("Script error",w,h/2,42)}
+ }
+ text(document.getElementById("title").value,w,h*.12,w*.062);
+ let lines=document.getElementById("scenes").value.split("\n").filter(x=>x.trim());
+ let dur=+document.getElementById("dur").value;
+ let idx=Math.min(lines.length-1,Math.floor(t/dur*lines.length));
+ if(lines[idx])text(lines[idx],w,h*.9,w*.045);
+}
+  function preview(){
+ playing=!playing;start=performance.now();
+ function loop(now){
+  if(!playing)return;
+  draw((now-start)/1000);
+  requestAnimationFrame(loop);
+ }
+ if(playing)requestAnimationFrame(loop);
+}
+function copyPrompt(){
+ let p="Buatkan script animasi canvas JavaScript. Variabel: ctx,t,w,h,frame. Tema: "+document.getElementById("title").value+". Adegan: "+document.getElementById("scenes").value+". Kode saja, tanpa HTML.";
+ navigator.clipboard.writeText(p);
+ alert("Prompt tersalin, tempel ke AI lalu hasilnya tempel ke Script Custom");
+}
+async function render(){
+ playing=false;
+ let res=+document.getElementById("res").value;
+ cv.width=res;cv.height=Math.round(res*16/9);
+ let fps=+document.getElementById("fps").value;
+ let dur=+document.getElementById("dur").value;
+ let stream=cv.captureStream(fps);
+ let mime=MediaRecorder.isTypeSupported("video/mp4")?"video/mp4":"video/webm";
+ let rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:12000000});
+ let chunks=[];rec.ondataavailable=e=>chunks.push(e.data);
+ rec.onstop=async()=>{
+  document.getElementById("status").textContent="Menyimpan video...";
+  let blob=new Blob(chunks,{type:mime});
+  let buf=new Uint8Array(await blob.arrayBuffer());
+  let bin="";
+  for(let i=0;i
